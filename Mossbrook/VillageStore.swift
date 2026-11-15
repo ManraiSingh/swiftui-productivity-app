@@ -125,6 +125,7 @@ final class VillageStore {
             save()
             markActive()
             toast = Toast(speaker: .juniper, text: habitsDoneToday == habits.count ? "Every plant is watered today!" : "Watered! It's growing.")
+            if habitsDoneToday == habits.count { ReviewPrompt.happyMoment(self) }
         }
     }
 
@@ -352,6 +353,7 @@ final class VillageStore {
         cancelNotification(letter.id)
         if bikeParts > before, let part = BikePart(rawValue: bikeParts) {
             toast = Toast(speaker: .pip, text: "Delivered! And look, I found my \(part.name)!")
+            ReviewPrompt.happyMoment(self)
         } else {
             toast = Toast(speaker: .pip, text: "Delivered! Thank you, friend.")
         }
@@ -595,6 +597,7 @@ final class VillageStore {
             toast = Toast(speaker: .bea, text: "Last sip! +\(count(s.totalWorkMinutes, "minute")) of focus.")
             checkStory()
         }
+        if fresh { ReviewPrompt.happyMoment(self) }
     }
 
     /// Freezes the timer (a phone call, the door). Shared Together House sessions can't be paused.
@@ -744,7 +747,9 @@ final class VillageStore {
         }
         pendingEvent = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            self?.checkStory()
+            guard let self else { return }
+            self.checkStory()
+            ReviewPrompt.storyFinished(self)
         }
     }
 
