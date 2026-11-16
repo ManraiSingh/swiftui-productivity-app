@@ -104,12 +104,14 @@ final class TogetherBoard {
 
     func load(_ mine: Score) async {
         if case .ready = phase {} else { phase = .loading }
+        #if DEBUG
         if demo {
             week = merged(Self.sampleWeek, mine: mine.weekMinutes, sessions: mine.sessions)
             all = merged(Self.sampleAll, mine: mine.total, sessions: mine.sessions)
             phase = .ready
             return
         }
+        #endif
         submit(mine)
         do {
             async let w = fetch(NSPredicate(format: "week == %@", mine.week), sort: "weekMinutes")
