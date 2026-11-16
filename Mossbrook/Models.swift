@@ -408,6 +408,10 @@ struct SaveData: Codable {
     var treatsSpent = 0
     /// Focus sessions finished with others in the Together House. Each one bakes a bonus treat.
     var togetherSessions = 0
+    /// Minutes focused in Together House sessions: all time, and in the current week (for the Wall of Fame).
+    var togetherMinutes = 0
+    var togetherWeek: String?
+    var togetherWeekMinutes = 0
     var friendship: [String: Int] = [:]
     /// Ids of letters, notes and habits you deleted, with when, so iCloud doesn't bring them back.
     var deleted: [String: Date] = [:]
@@ -437,6 +441,9 @@ struct SaveData: Codable {
         habits = try c.decodeIfPresent([Habit].self, forKey: .habits) ?? []
         treatsSpent = try c.decodeIfPresent(Int.self, forKey: .treatsSpent) ?? 0
         togetherSessions = try c.decodeIfPresent(Int.self, forKey: .togetherSessions) ?? 0
+        togetherMinutes = try c.decodeIfPresent(Int.self, forKey: .togetherMinutes) ?? 0
+        togetherWeek = try c.decodeIfPresent(String.self, forKey: .togetherWeek)
+        togetherWeekMinutes = try c.decodeIfPresent(Int.self, forKey: .togetherWeekMinutes) ?? 0
         friendship = try c.decodeIfPresent([String: Int].self, forKey: .friendship) ?? [:]
         deleted = try c.decodeIfPresent([String: Date].self, forKey: .deleted) ?? [:]
     }

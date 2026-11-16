@@ -16,6 +16,14 @@ final class VillageStore {
     private(set) var focusSessions = 0
     /// Sessions finished alongside others in the Together House.
     private(set) var togetherSessions = 0
+    /// Minutes focused in the Together House, all time and this week (UTC, Monday to Sunday).
+    private(set) var togetherMinutes = 0
+    private var togetherWeek: String?
+    private var togetherWeekRaw = 0
+    var togetherWeekMinutes: Int { togetherWeek == TogetherBoard.weekID() ? togetherWeekRaw : 0 }
+    var togetherScore: TogetherBoard.Score {
+        TogetherBoard.Score(total: togetherMinutes, week: TogetherBoard.weekID(), weekMinutes: togetherWeekMinutes, sessions: togetherSessions)
+    }
     private(set) var activeDays: Set<String> = []
     private(set) var letterDay: String?
     var weatherOverride: Weather?
@@ -587,7 +595,7 @@ final class VillageStore {
         activeFocus = nil
         justFinished = s
         // Finishing a Together House session with others bakes a bonus treat.
-        if s.title == LiveFocus.togetherTitle { finishedTogether(at: s.end) }
+        if s.title == LiveFocus.togetherTitle { finishedTogether(at: s.end, minutes: s.totalWorkMinutes) }
         save()
         markActive()
         autoWater(.focus)
@@ -654,8 +662,15 @@ final class VillageStore {
         return d.integer(forKey: Self.rowKey)
     }
 
-    private func finishedTogether(at end: Date) {
+    private func finishedTogether(at end: Date, minutes: Int) {
         togetherSessions += 1
+        let m = min(max(minutes, 1), TogetherSchedule.focusMinutes)
+        togetherMinutes += m
+        let week = TogetherBoard.weekID(end)
+        togetherWeekRaw = (togetherWeek == week ? togetherWeekRaw : 0) + m
+        togetherWeek = week
+        let score = TogetherBoard.Score(total: togetherMinutes, week: week, weekMinutes: togetherWeekRaw, sessions: togetherSessions)
+        Task { @MainActor in TogetherBoard.shared.submit(score) }
         let d = UserDefaults.standard
         let last = d.object(forKey: Self.rowEndKey) as? Date
         let back2back = last.map { end.timeIntervalSince($0) <= TogetherSchedule.length + 120 && end > $0 } ?? false
@@ -798,14 +813,14 @@ final class VillageStore {
         let now = Date()
         for id in letters.map(\.id) + pages.map(\.id) + habits.map(\.id) { deleted[id.uuidString] = now }
         letters = []; pages = []; seenEvents = []; activeFocus = nil
-        focusMinutes = 0; focusSessions = 0; togetherSessions = 0; activeDays = []; letterDay = nil
+        focusMinutes = 0; focusSessions = 0; togetherSessions = 0; togetherMinutes = 0; togetherWeek = nil; togetherWeekRaw = 0; activeDays = []; letterDay = nil
         habits = []; treatsSpent = 0; friendship = [:]
         justFinished = nil; pendingEvent = nil; toast = nil
         for key in ["tourDone", "phaseOverride", "habitReminder", "strictIntroSeen", "strictTipSeen", StrictActivity.storageKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         // Leave the Together House and forget your name there.
-        Task { @MainActor in HallService.shared.forget() }
+        Task { @MainActor in HallService.shared.forget(); TogetherBoard.shared.forget() }
         // The backup and any put-aside copies go too, so "delete all" really means all.
         let docs = fileURL.deletingLastPathComponent()
         if let files = try? FileManager.default.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil) {
@@ -868,6 +883,10 @@ final class VillageStore {
         habits = saved.habits
         treatsSpent = saved.treatsSpent
         togetherSessions = saved.togetherSessions
+        // Sessions finished before minutes were counted were full 25 minute ones.
+        togetherMinutes = max(saved.togetherMinutes, saved.togetherSessions * TogetherSchedule.focusMinutes)
+        togetherWeek = saved.togetherWeek
+        togetherWeekRaw = saved.togetherWeekMinutes
         friendship = saved.friendship
         deleted = saved.deleted
         // Count days from work done before the streak existed.
@@ -883,6 +902,9 @@ final class VillageStore {
         )
         data.treatsSpent = treatsSpent
         data.togetherSessions = togetherSessions
+        data.togetherMinutes = togetherMinutes
+        data.togetherWeek = togetherWeek
+        data.togetherWeekMinutes = togetherWeekRaw
         data.friendship = friendship
         data.deleted = deleted
         return data
@@ -911,6 +933,9 @@ final class VillageStore {
         habits = merged.habits
         treatsSpent = merged.treatsSpent
         togetherSessions = merged.togetherSessions
+        togetherMinutes = merged.togetherMinutes
+        togetherWeek = merged.togetherWeek
+        togetherWeekRaw = merged.togetherWeekMinutes
         friendship = merged.friendship
         deleted = merged.deleted
         NoteImages.syncWithCloud()

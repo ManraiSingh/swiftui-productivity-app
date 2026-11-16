@@ -154,6 +154,11 @@ final class CloudSync: @unchecked Sendable {
         m.focusSessions = max(a.focusSessions, b.focusSessions)
         m.treatsSpent = max(a.treatsSpent, b.treatsSpent)
         m.togetherSessions = max(a.togetherSessions, b.togetherSessions)
+        m.togetherMinutes = max(a.togetherMinutes, b.togetherMinutes)
+        // The week's minutes: the newer week wins, and the same week keeps the bigger count.
+        let wa = a.togetherWeek ?? "", wb = b.togetherWeek ?? ""
+        m.togetherWeek = max(wa, wb).isEmpty ? nil : max(wa, wb)
+        m.togetherWeekMinutes = wa == wb ? max(a.togetherWeekMinutes, b.togetherWeekMinutes) : (wa > wb ? a.togetherWeekMinutes : b.togetherWeekMinutes)
         for (k, v) in b.friendship { m.friendship[k] = max(v, m.friendship[k] ?? 0) }
         m.letterDay = [a.letterDay, b.letterDay].compactMap { $0 }.max()
         m.activeFocus = a.activeFocus ?? b.activeFocus

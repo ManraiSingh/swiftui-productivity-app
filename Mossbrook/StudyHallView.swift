@@ -98,6 +98,11 @@ struct StudyHallView: View {
     @State private var partyAt: Date?
     /// The little "you did it" card after a shared session, with how many people you focused with.
     @State private var result: SessionResult?
+    @State private var showBoard = false
+    /// Tilt mode: the phone goes sideways and the camera settles on you at your desk.
+    @State private var tilted = false
+    /// How much of the screen the keyboard covers, so the name field slides up above it.
+    @State private var keyboard: CGFloat = 0
 
     struct SessionResult: Equatable {
         let people: Int
@@ -109,7 +114,7 @@ struct StudyHallView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let bar: CGFloat = hall.joined ? 150 : 0
+            let bar: CGFloat = hall.joined ? 215 : 0
             let topRoom: CGFloat = 50
             let s = max(0.5, min(geo.size.width / CGFloat(TogetherRoom.width), max(geo.size.height - bar - topRoom, 1) / CGFloat(TogetherRoom.height)))
             let oy = Int((topRoom / s).rounded())
@@ -179,13 +184,35 @@ struct StudyHallView: View {
                 }
                 .frame(maxWidth: 560)
                 .padding(.horizontal, 12)
-                .padding(.bottom, bottomInset)
+                .padding(.bottom, keyboard > 0 ? keyboard + 8 : bottomInset)
             }
         }
         .ignoresSafeArea(edges: .bottom)
         .background(Color(hex: 0x3A2218).ignoresSafeArea())
-        .overlay(alignment: .topTrailing) { closeButton }
+        .overlay(alignment: .topTrailing) {
+            VStack(spacing: 10) {
+                closeButton
+                boardButton
+            }
+            .padding(.trailing, 16)
+            .padding(.top, 6)
+        }
+        .sheet(isPresented: $showBoard) { TogetherBoardView() }
         .overlay { if !rulesSeen { rules } }
+        .overlay {
+            if tilted {
+                TogetherFocusView(
+                    scene: { people(now: $0) },
+                    focusing: { sessionCount(TogetherSchedule.upcoming(after: .now, includeRunning: true)) },
+                    react: { send(emote: $0) },
+                    say: { send(say: $0) },
+                    exit: { withAnimation(.easeInOut(duration: 0.5)) { tilted = false } }
+                )
+                .transition(.opacity)
+            }
+        }
+        .statusBarHidden(tilted)
+        .persistentSystemOverlays(tilted ? .hidden : .automatic)
         #if DEBUG
         .overlay { if ProcessInfo.processInfo.arguments.contains("-hallShareCard") { SessionShareCard(people: 9, minutes: 25, total: 3, look: look, name: savedName) } }
         #endif
@@ -203,6 +230,8 @@ struct StudyHallView: View {
             if args.contains("-hallJoin") && !hall.joined { comeIn() }
             if args.contains("-hallMenu") { Task { try? await Task.sleep(for: .seconds(2)); picking = 4; tray = .menu } }
             if args.contains("-hallReady") { order = Order(food: 4, step: .ready) }
+            if args.contains("-hallBoard") { showBoard = true }
+            if args.contains("-hallTilt") { Task { try? await Task.sleep(for: .seconds(2.5)); tilted = true } }
             if args.contains("-hallResult") { result = SessionResult(people: 9, minutes: 25, total: 3); partyAt = .now }
             if args.contains("-hallSession") { Task { try? await Task.sleep(for: .seconds(1.5)); joinSession() } }
             if args.contains("-hallParty") { Task { while !Task.isCancelled { partyAt = .now; try? await Task.sleep(for: .seconds(5)) } } }
@@ -226,6 +255,14 @@ struct StudyHallView: View {
         }
         .onDisappear { hall.close(keepSeat: store.activeFocus.map { !$0.onBreak } ?? false) }
         .onChange(of: focusKey) { syncStatus() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
+            guard let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.height }.first ?? end.maxY
+            withAnimation(.snappy) { keyboard = max(0, screen - end.minY) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.snappy) { keyboard = 0 }
+        }
         .onChange(of: hall.visible.count) {
             TogetherHouseInfo.save(count: hall.visible.count + (hall.joined ? 1 : 0))
             WidgetCenter.shared.reloadTimelines(ofKind: "TogetherWidget")
@@ -237,10 +274,17 @@ struct StudyHallView: View {
                     dismiss()
                 }
             }
-            Button("Leave", role: .destructive) { dismiss() }
+            if store.activeFocus != nil {
+                Button("Keep focusing, close the room") { dismiss() }
+                Button("Leave & stop focusing", role: .destructive) { leaveNow() }
+            } else {
+                Button("Leave", role: .destructive) { leaveNow() }
+            }
             Button("Stay", role: .cancel) {}
         } message: {
-            Text("You'll disappear from the room for everyone else.")
+            Text(store.activeFocus != nil
+                 ? "Keep focusing and others still see you at your desk. Leave and your timer stops."
+                 : "You'll disappear from the room for everyone else.")
         }
         .confirmationDialog(picked?.name ?? "", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }), titleVisibility: .visible) {
             if let person = picked {
@@ -542,6 +586,18 @@ struct StudyHallView: View {
         withAnimation(.snappy) { tray = nil }
     }
 
+    /// Leave for real: stop the timer, get up from the desk, and go back to town.
+    private func leaveNow() {
+        if store.activeFocus != nil {
+            store.cancelFocusQuietly()
+            LiveFocus.sync(nil)
+        }
+        joinedSlot = nil
+        tilted = false
+        hall.leave()
+        dismiss()
+    }
+
     // MARK: Focus
 
     private var myStatus: (HallVisitor.Status, Date?) {
@@ -624,8 +680,8 @@ struct StudyHallView: View {
 
     private var closeButton: some View {
         Button {
-            // Focusing in a session: close and keep the desk. Otherwise, check before leaving the room.
-            if hall.joined && store.activeFocus == nil { askLeave = true } else { dismiss() }
+            // Sitting in the room: ask whether to keep your desk or leave for real.
+            if hall.joined { askLeave = true } else { dismiss() }
         } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 15, weight: .heavy))
@@ -634,8 +690,18 @@ struct StudyHallView: View {
                 .pixelBox(Theme.card, shadow: 2)
         }
         .accessibilityLabel("Back to the village")
-        .padding(.trailing, 16)
-        .padding(.top, 6)
+    }
+
+    /// The Wall of Fame: who has focused the most in the house.
+    private var boardButton: some View {
+        Button { showBoard = true } label: {
+            Image(systemName: "trophy.fill")
+                .font(.system(size: 17, weight: .heavy))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 44, height: 44)
+                .pixelBox(Theme.gold, shadow: 2)
+        }
+        .accessibilityLabel("Wall of Fame")
     }
 
     // MARK: Controls
@@ -932,12 +998,18 @@ struct StudyHallView: View {
                 let total = together ? slot.focusEnd.timeIntervalSince(slot.start) : f.duration
                 let fill = max(0, min(1, left / total))
                 let others = max(0, sessionCount(slot) - 1)
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 7) {
                     HStack {
-                        Text(f.onBreak ? "On a break" : (together ? "Focusing together" : "Focusing"))
-                            .font(.pixel(14, .heavy)).foregroundStyle(Theme.ink)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(f.onBreak ? "On a break" : (together ? "Focusing together" : "Focusing"))
+                                .font(.pixel(14, .heavy)).foregroundStyle(Theme.ink)
+                            Text(together ? (others > 0 ? "\(count(others, "person", plural: "people")) working with you" : "You're holding the room")
+                                          : "Everyone here can see you")
+                                .font(.pixel(10, .medium)).foregroundStyle(Theme.muted)
+                        }
                         Spacer()
                         Text(FocusFormat.clock(left)).font(.pixel(16, .heavy)).foregroundStyle(Theme.ink).monospacedDigit()
+                        tiltButton
                     }
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
@@ -946,17 +1018,15 @@ struct StudyHallView: View {
                         }
                         .overlay(Rectangle().strokeBorder(Theme.ink, lineWidth: 1.5))
                     }
-                    .frame(height: 10)
-                    Text(together ? (others > 0 ? "\(count(others, "person", plural: "people")) working with you. Rosie's baking for the break." : "You're holding the room. Others can join any time.")
-                                  : "Everyone here can see you working.")
-                        .font(.pixel(10, .medium)).foregroundStyle(Theme.muted)
+                    .frame(height: 8)
                     if together { streakLine }
+                    SlideToLeave(icon: "door.left.hand.open", action: leaveNow)
                 }
-                .padding(12)
+                .padding(10)
                 .pixelBox(Theme.card)
             } else if let waiting = joinedSlot, tl.date < waiting.start {
                 hint(HallLooks.sprite(look), "Your seat is saved", "The session starts at \(TogetherSchedule.label(waiting.start)). That's in \(FocusFormat.clock(waiting.start.timeIntervalSince(tl.date))).") {
-                    BakingDots().frame(width: 34)
+                    tiltButton
                 }
             } else {
                 hint(HallLooks.sprite(look), "Your desk",
@@ -964,6 +1034,22 @@ struct StudyHallView: View {
                      button: slot.focusing(at: tl.date) ? "Join" : "Save a seat", action: joinSession)
             }
         }
+    }
+
+    /// Turns the phone sideways into tilt mode, zoomed in on you.
+    private var tiltButton: some View {
+        Button { withAnimation(.easeInOut(duration: 0.6)) { tilted = true } } label: {
+            VStack(spacing: 1) {
+                Image(systemName: "rectangle.landscape.rotate")
+                    .font(.system(size: 14, weight: .heavy))
+                Text("TILT")
+                    .font(.pixel(8, .heavy))
+            }
+            .foregroundStyle(Theme.ink)
+            .frame(width: 46, height: 40)
+        }
+        .buttonStyle(PixelButtonStyle(fill: Self.pink, hPad: 0))
+        .accessibilityLabel("Tilt mode: zoom in on your desk")
     }
 
     private func barButton(_ symbol: String, _ label: String, on: Bool, action: @escaping () -> Void) -> some View {
@@ -986,7 +1072,7 @@ struct StudyHallView: View {
 
     // MARK: Joining
 
-    /// One tap to come in. You're a cozy anonymous name; no typing, no account.
+    /// Come in as whoever you like: type a name (kept kind by the name rules), pick a look, or roll the dice.
     private var joinCard: some View {
         TimelineView(.periodic(from: .now, by: 1)) { tl in
             let slot = TogetherSchedule.upcoming(after: tl.date, includeRunning: true)
@@ -1003,20 +1089,54 @@ struct StudyHallView: View {
                     Text(running ? "A session is on · \(FocusFormat.clock(slot.focusEnd.timeIntervalSince(tl.date))) left"
                                  : "Next session at \(TogetherSchedule.label(slot.start))")
                         .font(.pixel(15, .heavy)).foregroundStyle(Theme.ink).monospacedDigit()
-                    Text("Focus alongside real people, anywhere in the world. Everyone's anonymous. Finish together and Rosie bakes you double treats.")
+                    Text("Focus alongside real people, anywhere in the world. No accounts, just a name you pick. Finish together and Rosie bakes you double treats.")
                         .font(.pixel(11, .medium)).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 10) {
-                    SpriteView(sprite: HallLooks.sprite(look), pixel: 2.5)
-                        .frame(width: 42)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("YOU'LL BE").font(.pixel(8, .heavy)).foregroundStyle(Theme.muted)
-                        Text(savedName).font(.pixel(14, .heavy)).foregroundStyle(Theme.ink).lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
                     Button {
-                        savedName = CozyNames.random()
+                        look = (look + 1) % HallLooks.all.count
+                        SoundFX.shared.play(.pop, volume: 0.6)
+                    } label: {
+                        VStack(spacing: 2) {
+                            SpriteView(sprite: HallLooks.sprite(look), pixel: 2.5)
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 9, weight: .heavy))
+                                .foregroundStyle(Theme.muted)
+                        }
+                        .frame(width: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Change your look")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("YOUR NAME").font(.pixel(8, .heavy)).foregroundStyle(Theme.muted)
+                        HStack(spacing: 6) {
+                            TextField("Type a name", text: $draft)
+                                .font(.pixel(14, .heavy))
+                                .foregroundStyle(Theme.ink)
+                                .textInputAutocapitalization(.words)
+                                .autocorrectionDisabled()
+                                .submitLabel(.done)
+                                .focused($typing)
+                                .onChange(of: draft) { _, new in
+                                    if new.count > NameRules.maxLength { draft = String(new.prefix(NameRules.maxLength)) }
+                                }
+                                .onSubmit(saveName)
+                            Image(systemName: "pencil")
+                                .font(.system(size: 12, weight: .heavy))
+                                .foregroundStyle(Theme.muted)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .background(Theme.card)
+                        .overlay(Rectangle().strokeBorder(nameProblem == nil ? Theme.ink : Theme.red, lineWidth: 2))
+                        .onTapGesture { typing = true }
+                        if let why = nameProblem {
+                            Text(why).font(.pixel(9, .bold)).foregroundStyle(Theme.red)
+                        }
+                    }
+                    Button {
+                        draft = CozyNames.random()
+                        savedName = draft
                         look = Int.random(in: 0..<HallLooks.all.count)
                         SoundFX.shared.play(.pop, volume: 0.6)
                     } label: {
@@ -1026,10 +1146,11 @@ struct StudyHallView: View {
                             .pixelBox(Theme.cream, shadow: 2)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("New name and look")
+                    .accessibilityLabel("Random name and look")
                 }
                 Button(running ? "Come in and join" : "Come in", action: comeIn)
                     .buttonStyle(PixelButtonStyle(fill: Self.pink))
+                    .disabled(nameProblem != nil)
                     .frame(maxWidth: .infinity)
                 if !hall.canJoin {
                     Text("You're not signed in to iCloud, so others won't see you. You can still focus with everyone.")
@@ -1053,7 +1174,10 @@ struct StudyHallView: View {
                                   : "\(r.minutes) min of focus. Rosie baked you a bonus treat.")
                     .font(.pixel(11, .medium)).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Session #\(r.total) together").font(.pixel(9, .heavy)).foregroundStyle(Self.rose)
+                Button { showBoard = true } label: {
+                    Text("Session #\(r.total) together · Wall of Fame ›").font(.pixel(9, .heavy)).foregroundStyle(Self.rose)
+                }
+                .buttonStyle(.plain)
             }
             Spacer(minLength: 4)
             VStack(spacing: 6) {
@@ -1072,8 +1196,19 @@ struct StudyHallView: View {
         .pixelBox(Theme.card)
     }
 
+    /// Why the typed name can't be used yet, shown under the field. Nothing while it's empty and still being typed.
+    private var nameProblem: String? {
+        draft.trimmingCharacters(in: .whitespaces).isEmpty ? (typing ? nil : "Type a name, or roll the dice.") : NameRules.problem(draft)
+    }
+
+    private func saveName() {
+        if NameRules.problem(draft) == nil { savedName = NameRules.clean(draft); draft = savedName }
+        typing = false
+    }
+
     private func comeIn() {
-        if NameRules.problem(savedName) != nil { savedName = CozyNames.random() }
+        guard NameRules.problem(draft) == nil else { return }
+        saveName()
         typing = false
         hall.join(name: savedName, look: look)
         syncStatus()

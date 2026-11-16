@@ -401,8 +401,7 @@ enum NameRules {
     ]
 }
 
-/// Everyone in the Together House is anonymous: a cozy two-word name picked for you.
-/// Names only ever come from these lists, so nobody can type anything unkind.
+/// A cozy two-word name for the dice button, and for anyone who hasn't typed their own.
 enum CozyNames {
     static let adjectives = ["Sleepy", "Cozy", "Mellow", "Sunny", "Misty", "Quiet", "Toasty", "Gentle", "Velvet", "Maple",
                              "Honey", "Little", "Starry", "Mossy", "Peachy", "Snowy", "Breezy", "Minty", "Dreamy", "Lucky"]
