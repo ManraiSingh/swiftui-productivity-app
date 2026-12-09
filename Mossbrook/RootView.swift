@@ -11,6 +11,7 @@ struct RootView: View {
     @State private var showTownHall = false
     @State private var showGreenhouse = false
     @State private var showStudyHall = false
+    @State private var showCloset = false
     @Environment(\.displayScale) private var displayScale
     /// Kept in its own object so scrolling only redraws the sky behind the map, not this whole screen.
     @State private var camera = MapCamera()
@@ -21,7 +22,13 @@ struct RootView: View {
     @State private var tourIntro = true
 
     /// A full screen or a tall sheet is over the town, so there's no need to keep animating it.
-    private var townCovered: Bool { showCafe || showGreenhouse || showStudyHall || openVillager != nil || showTownHall }
+    /// Changes whenever something that unlocks skins does.
+    private var skinProgress: [Int] {
+        let s = store.skinStats
+        return [s.tasks, s.focusMinutes, s.sessions, s.notes, s.habitChecks, s.habitStreak, s.dayStreak, s.treats, s.together, s.bikeFixed ? 1 : 0, s.month]
+    }
+
+    private var townCovered: Bool { showCafe || showGreenhouse || showStudyHall || openVillager != nil || showTownHall || showCloset }
     /// Follows `townCovered`, but only once a screen has finished sliding in or out, so pausing or
     /// waking the town never lands in the same frame as the slide (that frame used to stutter).
     @State private var townPaused = false
@@ -55,6 +62,7 @@ struct RootView: View {
                         onMailbox: { showLetter = true },
                         onTownHall: { showTownHall = true },
                         onStudyHall: { showStudyHall = true },
+                        onCloset: { showCloset = true },
                         paused: townPaused
                     )
                     .environment(store)
@@ -122,6 +130,18 @@ struct RootView: View {
             case .rosie: BakeryView()
             }
         }
+        .sheet(isPresented: $showCloset) {
+            ClosetView()
+        }
+        // Earn a skin anywhere in the app and Pip brings it round as a parcel.
+        .onChange(of: skinProgress, initial: true) {
+            let new = Closet.shared.refresh(store.skinStats)
+            if let first = new.first, !store.showTour {
+                store.toast = .init(speaker: .pip, text: new.count == 1
+                    ? "A parcel for you! The \(first.name) outfit is in your closet."
+                    : "Parcels for you! \(new.count) new outfits are in your closet.")
+            }
+        }
         .sheet(isPresented: $showCapture) {
             CaptureView()
         }
@@ -152,6 +172,7 @@ struct RootView: View {
             if args.contains("-openHall") { showStudyHall = true }
             if args.contains("-openMeeting") { showTownHall = true }
             if args.contains("-openCafe") { showCafe = true }
+            if args.contains("-openCloset") { showCloset = true }
             if let i = args.firstIndex(of: "-openVillager"), i + 1 < args.count, let v = VillagerID(rawValue: args[i + 1]) { openVillager = v }
             if args.contains("-cafeSeated") {
                 store.cancelFocusQuietly()

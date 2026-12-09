@@ -126,13 +126,13 @@ enum CafeRenderer {
             items.append((Double(seat.top + 15), { emptyChair(p, seat: seat) }))
             items.append((Double(seat.top + 26), { laptopAndCup(p, seat: seat, t: t, mug: (scene.drink.color, fill)) }))
             let tour = breakTour(seat, elapsed: breakT)
-            items.append((tour.point.y, { walker(p, Sprites.you, at: tour.point, walking: tour.walking, facingLeft: tour.facingLeft, t: t, cup: eating ? Color(hex: 0xD99456) : nil) }))
+            items.append((tour.point.y, { walker(p, PlayerLook.sprite, at: tour.point, walking: tour.walking, facingLeft: tour.facingLeft, t: t, cup: eating ? Color(hex: 0xD99456) : nil) }))
         } else if scene.mode == .seated, let id = scene.seatID, let seat = CafeLayout.seats.first(where: { $0.id == id }) {
-            items.append((Double(seat.top + 15), { seated(p, sprite: Sprites.you, seat: seat, t: t) }))
+            items.append((Double(seat.top + 15), { seated(p, sprite: PlayerLook.sprite, seat: seat, t: t) }))
             items.append((Double(seat.top + 26), { laptopAndCup(p, seat: seat, t: t, mug: (scene.drink.color, fill)) }))
         } else {
             let cup: Color? = scene.mode == .holding ? scene.drink.color : nil
-            items.append((you.point.y, { walker(p, Sprites.you, at: you.point, walking: you.walking, facingLeft: you.facingLeft, t: t, cup: cup) }))
+            items.append((you.point.y, { walker(p, PlayerLook.sprite, at: you.point, walking: you.walking, facingLeft: you.facingLeft, t: t, cup: cup) }))
         }
         // Lounge: one long couch with someone curled up reading.
         items.append((214, { couch(p, t: t) }))

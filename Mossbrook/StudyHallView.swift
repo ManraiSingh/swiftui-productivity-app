@@ -5,7 +5,20 @@ import WidgetKit
 
 enum HallLooks {
     static let all: [Sprite] = [Sprites.you] + Sprites.customers + [Sprites.fern, Sprites.olli, Sprites.farmer]
-    static func sprite(_ look: Int) -> Sprite { all[((look % all.count) + all.count) % all.count] }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var dressed: [Int: Sprite] = [:]
+
+    /// A look number is a base look, plus the skin they're wearing in the thousands (see `PlayerLook.encode`).
+    static func sprite(_ look: Int) -> Sprite {
+        let base = all[(((look % 1000) % all.count) + all.count) % all.count]
+        let i = look / 1000
+        guard i > 0, Skin.all.indices.contains(i) else { return base }
+        lock.lock(); defer { lock.unlock() }
+        if let hit = dressed[look] { return hit }
+        let made = Skin.all[i].dress(base)
+        dressed[look] = made
+        return made
+    }
 }
 
 /// Smooth walking for everyone: when someone's spot changes, they walk there from wherever they are.
@@ -71,6 +84,8 @@ struct StudyHallView: View {
     @State private var motion = RoomMotion()
     @AppStorage("hallName") private var savedName = ""
     @AppStorage("hallLook") private var look = 0
+    /// Your look with the skin you're wearing from the closet.
+    private var myLook: Int { PlayerLook.encode(look: look, skin: Closet.shared.skin(Closet.shared.wearing)) }
     @AppStorage("hallRulesSeen") private var rulesSeen = false
     @State private var draft = ""
     @State private var picked: HallVisitor?
@@ -214,7 +229,7 @@ struct StudyHallView: View {
         .statusBarHidden(tilted)
         .persistentSystemOverlays(tilted ? .hidden : .automatic)
         #if DEBUG
-        .overlay { if ProcessInfo.processInfo.arguments.contains("-hallShareCard") { SessionShareCard(people: 9, minutes: 25, total: 3, look: look, name: savedName) } }
+        .overlay { if ProcessInfo.processInfo.arguments.contains("-hallShareCard") { SessionShareCard(people: 9, minutes: 25, total: 3, look: myLook, name: savedName) } }
         #endif
         .environment(\.colorScheme, .light)
         .preferredColorScheme(.dark)
@@ -1025,11 +1040,11 @@ struct StudyHallView: View {
                 .padding(10)
                 .pixelBox(Theme.card)
             } else if let waiting = joinedSlot, tl.date < waiting.start {
-                hint(HallLooks.sprite(look), "Your seat is saved", "The session starts at \(TogetherSchedule.label(waiting.start)). That's in \(FocusFormat.clock(waiting.start.timeIntervalSince(tl.date))).") {
+                hint(HallLooks.sprite(myLook), "Your seat is saved", "The session starts at \(TogetherSchedule.label(waiting.start)). That's in \(FocusFormat.clock(waiting.start.timeIntervalSince(tl.date))).") {
                     tiltButton
                 }
             } else {
-                hint(HallLooks.sprite(look), "Your desk",
+                hint(HallLooks.sprite(myLook), "Your desk",
                      slot.focusing(at: tl.date) ? "A session is on. Join and finish with everyone." : "The next session starts at \(TogetherSchedule.label(slot.start)).",
                      button: slot.focusing(at: tl.date) ? "Join" : "Save a seat", action: joinSession)
             }
@@ -1099,7 +1114,7 @@ struct StudyHallView: View {
                         SoundFX.shared.play(.pop, volume: 0.6)
                     } label: {
                         VStack(spacing: 2) {
-                            SpriteView(sprite: HallLooks.sprite(look), pixel: 2.5)
+                            SpriteView(sprite: HallLooks.sprite(myLook), pixel: 2.5)
                             Image(systemName: "arrow.triangle.2.circlepath")
                                 .font(.system(size: 9, weight: .heavy))
                                 .foregroundStyle(Theme.muted)
@@ -1166,7 +1181,7 @@ struct StudyHallView: View {
 
     /// After a shared session: what you did, the bonus, and a card to share.
     private func resultCard(_ r: SessionResult) -> some View {
-        let image = SessionShareCard(people: r.people, minutes: r.minutes, total: r.total, look: look, name: savedName).snapshot()
+        let image = SessionShareCard(people: r.people, minutes: r.minutes, total: r.total, look: myLook, name: savedName).snapshot()
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("You did it! 🍪🍪").font(.pixel(15, .heavy)).foregroundStyle(Theme.ink)
@@ -1210,7 +1225,7 @@ struct StudyHallView: View {
         guard NameRules.problem(draft) == nil else { return }
         saveName()
         typing = false
-        hall.join(name: savedName, look: look)
+        hall.join(name: savedName, look: myLook)
         syncStatus()
         Task {
             try? await Task.sleep(for: .seconds(1.2))

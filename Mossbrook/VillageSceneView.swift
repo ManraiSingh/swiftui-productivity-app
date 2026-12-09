@@ -8,6 +8,7 @@ struct VillageSceneView: View {
     var onMailbox: () -> Void
     var onTownHall: () -> Void
     var onStudyHall: () -> Void = {}
+    var onCloset: () -> Void = {}
     /// True while another screen covers the town, so it stops animating where nobody can see it.
     var paused = false
     @State private var effects: [VillageEffect] = []
@@ -58,7 +59,9 @@ struct VillageSceneView: View {
                     hotspot(x: 80, y: 210, w: 40, h: 30, s: s, label: "Go to Bea's café", action: onTapCafe)
                     hotspot(x: 65, y: 134, w: 12, h: 14, s: s, label: store.hasDailyLetter ? "Open today's letter" : "Read today's letter again", sound: .page, action: onMailbox)
                     hotspot(x: 30, y: 210, w: 36, h: 32, s: s, label: "Go to Juniper's greenhouse") { onTap(.juniper) }
-                    hotspot(x: 180, y: 124, w: 34, h: 32, s: s, label: "Go to Rosie's bakery") { onTap(.rosie) }
+                    hotspot(x: 228, y: 124, w: 34, h: 32, s: s, label: "Go to Rosie's bakery") { onTap(.rosie) }
+                    hotspot(x: 180, y: 124, w: 34, h: 32, s: s, label: "Open your closet", action: onCloset)
+                    hotspot(x: 170, y: 145, w: 16, h: 20, s: s, label: "You. Open your closet", action: onCloset)
                     hotspot(x: 128, y: 104, w: 60, h: 70, s: s, label: "Visit the Old Oak for a town meeting", action: onTownHall)
                     hotspot(x: 196, y: 210, w: 40, h: 34, s: s, label: "Go to the Together House", action: onStudyHall)
                     hotspot(x: 161, y: 185, w: 16, h: 18, s: s, label: "Read the notice board: town meeting", action: onTownHall)
@@ -156,7 +159,8 @@ struct TownSign: Identifiable {
         TownSign(id: "library", title: "LIBRARY", detail: "Notes & pages", symbol: "book.fill", x: 34, y: 106),
         TownSign(id: "post", title: "POST OFFICE", detail: "Tasks & reminders", symbol: "envelope.fill", x: 82, y: 109),
         TownSign(id: "oak", title: "OLD OAK", detail: "Town meeting", symbol: "tree.fill", x: 128, y: 112),
-        TownSign(id: "bakery", title: "BAKERY", detail: "Treats & rewards", symbol: "birthday.cake.fill", x: 180, y: 110),
+        TownSign(id: "closet", title: "CLOSET", detail: "Skins & outfits", symbol: "tshirt.fill", x: 180, y: 110),
+        TownSign(id: "bakery", title: "BAKERY", detail: "Treats & rewards", symbol: "birthday.cake.fill", x: 228, y: 110),
         TownSign(id: "greenhouse", title: "GREENHOUSE", detail: "Daily habits", symbol: "leaf.fill", x: 30, y: 191),
         TownSign(id: "cafe", title: "CAFÉ", detail: "Focus sessions", symbol: "cup.and.saucer.fill", x: 80, y: 193),
         TownSign(id: "together", title: "TOGETHER HOUSE", detail: "Hang out with the world", symbol: "globe.europe.africa.fill", x: 196, y: 181)
