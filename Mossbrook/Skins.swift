@@ -1,16 +1,17 @@
 import SwiftUI
+import CloudKit
 
 // MARK: - Skins: outfits for you, kept in the closet
 
 /// How hard a skin is to get.
 enum SkinRarity: Int, CaseIterable, Comparable {
-    case common, uncommon, rare, epic, legendary
+    case common, uncommon, rare, epic, legendary, mythic
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
-    var name: String { ["Common", "Uncommon", "Rare", "Epic", "Legendary"][rawValue] }
-    var color: Color { Color(hex: [0x6B8BB5, 0x6E9E4A, 0x9A6AC8, 0xE08A3A, 0xE0B02A][rawValue]) }
-    var tint: Color { Color(hex: [0xEEF2F8, 0xEEF6E6, 0xF3ECFA, 0xFCEEE0, 0xFFF6D6][rawValue]) }
+    var name: String { ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic"][rawValue] }
+    var color: Color { Color(hex: [0x6B8BB5, 0x6E9E4A, 0x9A6AC8, 0xE08A3A, 0xE0B02A, 0xD94FA8][rawValue]) }
+    var tint: Color { Color(hex: [0xEEF2F8, 0xEEF6E6, 0xF3ECFA, 0xFCEEE0, 0xFFF6D6, 0x2E2148][rawValue]) }
 }
 
 /// What earns a skin. Everything counts from your whole history, and once a skin is yours it stays yours.
@@ -91,6 +92,8 @@ struct Skin: Identifiable {
     let unlock: SkinUnlock
     /// Seasonal sets are shown in their own shelf.
     var set: String? = nil
+    /// Mythic skins shine: a glow in this colour and twinkling sparkles wherever you're drawn.
+    var aura: Color? = nil
     /// Rows drawn over your character, top to bottom. "." keeps what's there; every other letter is
     /// a colour from `palette` ("k" is the usual ink outline).
     let overlay: [Int: String]
@@ -107,8 +110,12 @@ struct Skin: Identifiable {
         }
         var colors = base.palette
         colors["k"] = VillageRenderer.ink
+        // Outfits always show the same light skin as in the closet.
+        if let light = Sprites.you.palette["s"] { colors["s"] = light }
         for (k, v) in palette { colors[k] = v }
-        return Sprite(rows, colors)
+        var dressed = Sprite(rows, colors)
+        dressed.aura = aura
+        return dressed
     }
 }
 
@@ -125,8 +132,7 @@ enum PlayerLook {
     /// The Together House shares a look number with everyone. Skins ride along in the thousands, so
     /// older versions of the app (which wrap the number by 10 looks) still see your plain look.
     static func encode(look: Int, skin: Skin) -> Int {
-        let i = Skin.all.firstIndex { $0.id == skin.id } ?? 0
-        return (look % 1000 + 1000) % 1000 + i * 1000
+        (look % 1000 + 1000) % 1000 + Skin.code(of: skin.id) * 1000
     }
 }
 
@@ -196,6 +202,7 @@ final class Closet {
         }
         #endif
         PlayerLook.wear(skin(wearing))
+        checkMaker()
     }
 
     func skin(_ id: String) -> Skin { Skin.all.first { $0.id == id } ?? Skin.all[0] }
@@ -203,8 +210,27 @@ final class Closet {
     /// Debug screenshots: show every skin as owned without saving that.
     private var previewAll = false
 
+    /// True on the maker's own iCloud account, which gets every skin.
+    private(set) var everything = UserDefaults.standard.bool(forKey: "skins.everything")
+
+    /// The app maker's iCloud accounts (this app's private CloudKit user IDs, which mean nothing
+    /// outside this app). Signing in to one of them opens the whole closet.
+    private static let makers: Set<String> = ["_bc0489962c55058d5772382622340084"]
+
+    /// Asks iCloud who's signed in, once per launch, and opens the whole closet for the maker.
+    func checkMaker() {
+        guard !Self.makers.isEmpty else { return }
+        Task {
+            guard let id = try? await CKContainer(identifier: "iCloud.com.manraisingh.workdoro").userRecordID() else { return }
+            let mine = Self.makers.contains(id.recordName)
+            guard mine != everything else { return }
+            everything = mine
+            UserDefaults.standard.set(mine, forKey: "skins.everything")
+        }
+    }
+
     func isOwned(_ skin: Skin) -> Bool {
-        if previewAll { return true }
+        if previewAll || everything { return true }
         if case .free = skin.unlock { return true }
         return owned.contains(skin.id)
     }
@@ -268,6 +294,24 @@ extension Skin {
         return rows
     }
 
+    /// Skins travel to the Together House as a number. These are the numbers 2.0 used, so everyone
+    /// sees the same outfit whatever version they're on; newer skins are numbered after them.
+    private static let codes: [String] = [
+        "default", "hoodie", "sweater", "student", "barista", "raincoat", "winter", "beach", "gardener", "farmer",
+        "chef", "artist", "gamer", "business", "bunny", "doctor", "scientist", "builder", "explorer", "sailor",
+        "pilot", "samurai", "ninja", "knight", "wizard", "superhero", "astronaut", "alien", "dinosaur", "royal",
+        "angel", "festival", "halloween", "christmas", "space",
+        "starlight", "spiritfox", "forest", "crystal", "arcane", "galaxy", "demon", "celestial", "dragon"
+    ]
+
+    static func code(of id: String) -> Int { codes.firstIndex(of: id) ?? 0 }
+
+    /// The skin a Together House number stands for, if this version has it.
+    static func with(code: Int) -> Skin? {
+        guard codes.indices.contains(code) else { return nil }
+        return all.first { $0.id == codes[code] }
+    }
+
     static let all: [Skin] = [
         Skin(id: "default", name: "Default", rarity: .common, unlock: .free, overlay: [:], palette: [:]),
 
@@ -278,14 +322,6 @@ extension Skin {
                 13: "....ABBBBBBA...."
              ]),
              palette: ["A": Color(hex: 0xD9904A), "B": Color(hex: 0xB06E30), "C": cream]),
-
-        Skin(id: "sweater", name: "Sweater", rarity: .common, unlock: .free,
-             overlay: [
-                11: "....BAAAAAAB....",
-                12: "...AAWAAAAWAA...",
-                13: "....AAAAAAAA...."
-             ],
-             palette: ["A": Color(hex: 0xC65F4A), "B": Color(hex: 0x9E4636), "W": cream]),
 
         Skin(id: "student", name: "Student", rarity: .common, unlock: .tasks(1),
              overlay: [
@@ -306,19 +342,6 @@ extension Skin {
              ],
              palette: ["A": Color(hex: 0x6B4A2E), "W": white, "Y": gold]),
 
-        Skin(id: "raincoat", name: "Raincoat", rarity: .common, unlock: .tasks(3),
-             overlay: [
-                0: ".....kkkkkk.....",
-                1: "....kAAAAAAk....",
-                2: "...kAAAAAAAAk...",
-                3: "..kABBBBBBBBAk..",
-                4: "kAAAAAAAAAAAAAAk",
-                11: "....AAAAAAAA....",
-                12: "...AAAABBAAAA...",
-                13: "....AAAAAAAA...."
-             ],
-             palette: ["A": gold, "B": Color(hex: 0xD9A441)]),
-
         Skin(id: "winter", name: "Winter", rarity: .uncommon, unlock: .sessions(5),
              overlay: [
                 0: "......kWWk......",
@@ -333,17 +356,6 @@ extension Skin {
              ],
              palette: ["A": Color(hex: 0xF49AC1), "B": Color(hex: 0xE07AA6), "W": cream, "C": Color(hex: 0xDCE4EC)]),
 
-        Skin(id: "beach", name: "Beach", rarity: .uncommon, unlock: .focusMinutes(60),
-             overlay: [
-                6: "....LKKkkLKK....",
-                11: "....AAFAAAAA....",
-                12: "...AAAAAFAAAA...",
-                13: "....FAAAAAFA....",
-                14: "....EEE..EEE...."
-             ],
-             palette: ["K": Color(hex: 0x2B2233), "L": Color(hex: 0x6B6E9A), "A": Color(hex: 0xF49AC1),
-                       "F": cream, "E": Color(hex: 0x4FB3BF)]),
-
         Skin(id: "gardener", name: "Gardener", rarity: .uncommon, unlock: .habitChecks(7),
              overlay: [
                 1: "....kkkkkkkk....",
@@ -356,19 +368,6 @@ extension Skin {
              ],
              palette: ["G": Color(hex: 0x78B86A), "H": Color(hex: 0x4C8648), "S": Color(hex: 0xF2D9A0),
                        "A": Color(hex: 0x6E8B5E), "P": Color(hex: 0x56704A)]),
-
-        Skin(id: "farmer", name: "Farmer", rarity: .uncommon, unlock: .habitStreak(3),
-             overlay: [
-                1: "....kkkkkkkk....",
-                2: "...kAAAAAAAAk...",
-                3: "...kBBBBBBBBk...",
-                4: "kAAAAAAAAAAAAAAk",
-                11: "....RORRRROR....",
-                12: "...RROOOOOORR...",
-                13: "....OOOOOOOO....",
-                14: "....OOO..OOO...."
-             ],
-             palette: ["A": Color(hex: 0xE8C46A), "B": Color(hex: 0xC65F4A), "R": Color(hex: 0xC65F4A), "O": Color(hex: 0x5B7FB0)]),
 
         Skin(id: "chef", name: "Chef", rarity: .uncommon, unlock: .treats(10),
              overlay: [
@@ -397,32 +396,6 @@ extension Skin {
              palette: ["R": Color(hex: 0xC65F4A), "B": Color(hex: 0x4A6FA5), "P": Color(hex: 0xF49AC1),
                        "Y": Color(hex: 0xFFE38A), "G": Color(hex: 0x8CC56C)]),
 
-        Skin(id: "gamer", name: "Gamer", rarity: .uncommon, unlock: .dayStreak(3),
-             overlay: [
-                0: ".....kkkkkk.....",
-                1: "....kPPPPPPk....",
-                2: "...kP......Pk...",
-                3: "..kP........Pk..",
-                4: ".kP..........Pk.",
-                5: "kPPk........kPPk",
-                6: "kPPk........kPPk",
-                7: ".kk..........kk.",
-                11: "....DDDDDDDD....",
-                12: "...DDDDDDDDDD...",
-                13: "...kCCRCCBCCk..."
-             ],
-             palette: ["P": Color(hex: 0xF49AC1), "D": Color(hex: 0x5A4A6B), "C": Color(hex: 0x9AA0AE),
-                       "R": red, "B": Color(hex: 0x4A6FA5)]),
-
-        Skin(id: "business", name: "Business", rarity: .uncommon, unlock: .tasks(10),
-             overlay: [
-                11: "....DDWRRWDD....",
-                12: "...DDDWRRWDDD...",
-                13: "....DDDRRDDD....",
-                14: "....DDD..DDD...."
-             ],
-             palette: ["D": Color(hex: 0x3A3A4E), "W": white, "R": red]),
-
         Skin(id: "bunny", name: "Bunny", rarity: .rare, unlock: .treats(25),
              overlay: hood([
                 0: "...kWk....kWk...",
@@ -435,15 +408,6 @@ extension Skin {
                 14: "....AAA..AAA...."
              ]),
              palette: ["A": Color(hex: 0xFBF4F2), "B": Color(hex: 0xF7B7CF), "W": Color(hex: 0xFBF4F2), "P": Color(hex: 0xF7B7CF)]),
-
-        Skin(id: "doctor", name: "Doctor", rarity: .rare, unlock: .focusMinutes(300),
-             overlay: [
-                3: "......kMMk......",
-                11: "....WKBBBBWW....",
-                12: "...WWKBBBBWWW...",
-                13: "....WWKKWWWW...."
-             ],
-             palette: ["W": white, "B": Color(hex: 0x7FB3D5), "K": Color(hex: 0x6B6E7A), "M": Color(hex: 0xC4C9D2)]),
 
         Skin(id: "scientist", name: "Scientist", rarity: .rare, unlock: .notes(10),
              overlay: [
@@ -478,35 +442,6 @@ extension Skin {
                 13: "....CCCCBCCC...."
              ],
              palette: ["A": Color(hex: 0xC9A27A), "B": Color(hex: 0x6B4A2E), "C": Color(hex: 0x7A8A4E), "D": Color(hex: 0x5A6A3A)]),
-
-        Skin(id: "sailor", name: "Sailor", rarity: .rare, unlock: .habitStreak(7),
-             overlay: [
-                1: "....kkkkkkkk....",
-                2: "...kWWWWWWWWk...",
-                3: "...kWWWYYWWWk...",
-                4: "..kNNNNNNNNNNk..",
-                11: "....NNWWWWNN....",
-                12: "...WWWRRWWWWW...",
-                13: "....WWWWWWWW....",
-                14: "....NNN..NNN...."
-             ],
-             palette: ["W": white, "Y": gold, "N": navy, "R": red]),
-
-        Skin(id: "pilot", name: "Pilot", rarity: .rare, unlock: .sessions(25),
-             overlay: [
-                1: ".....kkkkkk.....",
-                2: "....kAAAAAAk....",
-                3: "...kLLkAAkLLk...",
-                4: "..kAAAAAAAAAAk..",
-                5: "..kA........Ak..",
-                6: "...A........A...",
-                7: "...A........A...",
-                10: ".....WWWWWW.....",
-                11: "....WAAAAAAA....",
-                12: "...AWAAAAAAAA...",
-                13: "....AAAAAAAA...."
-             ],
-             palette: ["A": Color(hex: 0x8E5A3B), "L": Color(hex: 0x7FB3D5), "W": white]),
 
         Skin(id: "samurai", name: "Samurai", rarity: .rare, unlock: .tasks(25),
              overlay: [
@@ -617,16 +552,199 @@ extension Skin {
              ],
              palette: ["Y": gold, "R": Color(hex: 0xC2402F), "B": Color(hex: 0x4A6FA5), "F": cream]),
 
-        Skin(id: "angel", name: "Angel", rarity: .legendary, unlock: .dayStreak(30),
+        // Mythic: shiny, and earned only by a lot of focus time.
+        Skin(id: "starlight", name: "Starlight", rarity: .mythic, unlock: .focusMinutes(2400), aura: Color(hex: 0xFFE38A),
              overlay: [
-                0: ".....YYYYYY.....",
-                9: ".kk..........kk.",
-                10: "kEEk........kEEk",
-                11: "kEEkWWWWWWWWkEEk",
-                12: "kEEkWWWYYWWWkEEk",
-                13: ".kk.WWWWWWWW.kk."
+                0: "......kYYk......",
+                1: "....kkYYYYkk....",
+                2: "...kAAAYAAAAk...",
+                3: "..kAAAAAAAAAAk..",
+                4: ".kAABBBBBBBBAAk.",
+                5: ".kA..........Ak.",
+                6: ".kA..........Ak.",
+                7: ".kA..........Ak.",
+                8: ".kAA........AAk.",
+                9: "..kA........Ak..",
+                10: ".Y............Y.",
+                11: "...kAAABBAAAk...",
+                12: "..kAAAAYYAAAAk..",
+                13: "...kAAAAAAAAk..."
+             ],
+             palette: ["A": Color(hex: 0xFFF8E7), "B": Color(hex: 0xF2C14E), "Y": Color(hex: 0xFFE38A)]),
+
+        Skin(id: "spiritfox", name: "Spirit Fox", rarity: .mythic, unlock: .focusMinutes(3000), aura: Color(hex: 0xFFB3D1),
+             overlay: [
+                0: "...kk......kk...",
+                1: "..kBAkkkkkkABk..",
+                2: "...kAAAAAAAAk...",
+                3: "..kAAAAAAAAAAk..",
+                4: ".kAABBBBBBBBAAk.",
+                5: ".kA..........Ak.",
+                6: ".kA..........Ak.",
+                7: ".kA..........Ak.",
+                8: ".kAA........AAk.",
+                9: "..kA........Ak..",
+                10: "..............kk",
+                11: "....AAABBAAA.kAk",
+                12: "...AAAAAAAAAkAAk",
+                13: "....AAAAAAAAkABk",
+                14: ".............kk."
+             ],
+             palette: ["A": Color(hex: 0xFFF4F0), "B": Color(hex: 0xF6A6C0)]),
+
+        Skin(id: "forest", name: "Forest Spirit", rarity: .mythic, unlock: .focusMinutes(3600), aura: Color(hex: 0x9CF07A),
+             overlay: [
+                0: ".T.T........T.T.",
+                1: "..TTkkkkkkkkTT..",
+                2: "...kALAAAALAk...",
+                3: "..kAAAAAAAAAAk..",
+                4: ".kAABBBBBBBBAAk.",
+                5: ".kA..........Ak.",
+                6: ".kA..........Ak.",
+                7: ".kA..........Ak.",
+                8: ".kAA........AAk.",
+                9: "..kA........Ak..",
+                10: "..L..........L..",
+                11: "....AALLLLAA....",
+                12: "...AAAALLAAAA...",
+                13: "....AAAAAAAA...."
+             ],
+             palette: ["A": Color(hex: 0x6BAA5E), "B": Color(hex: 0x4E8A4A), "T": Color(hex: 0x8E6A44), "L": Color(hex: 0xC6F27A)]),
+
+        Skin(id: "crystal", name: "Crystal", rarity: .mythic, unlock: .focusMinutes(4500), aura: Color(hex: 0x9EE8FF),
+             overlay: [
+                0: "...kCk.kCk.kCk..",
+                1: "....kkkkkkkk....",
+                2: "...kAAAAAAAAk...",
+                3: "..kAAAAAAAAAAk..",
+                4: ".kAABBBBBBBBAAk.",
+                5: ".kA..........Ak.",
+                6: ".kA..........Ak.",
+                7: ".kA..........Ak.",
+                8: ".kAA........AAk.",
+                9: "..kA........Ak..",
+                10: "..C..........C..",
+                11: "....ACCBBCCA....",
+                12: "...AAACCCCAAA...",
+                13: "....AAAAAAAA...."
+             ],
+             palette: ["A": Color(hex: 0xA8D8F0), "B": Color(hex: 0x7FB8E0), "C": Color(hex: 0xF0FBFF)]),
+
+        Skin(id: "arcane", name: "Arcane Mage", rarity: .mythic, unlock: .focusMinutes(6000), aura: Color(hex: 0xC08BFF),
+             overlay: [
+                0: "........kPk.....",
+                1: ".......kPPk.....",
+                2: "......kPPYPk....",
+                3: ".....kPPPPPPk...",
+                4: "kPPPGGGGGGGGPPPk",
+                5: "..............kO",
+                6: "..............OO",
+                7: "..............kT",
+                8: "..............kT",
+                9: "..............kT",
+                10: "..............kT",
+                11: "...kPPPGGPPPk.kT",
+                12: "..kPPPPYYPPPPkkT",
+                13: "..kPPPPPPPPPPkkT",
+                14: "..kPPPPPPPPPPk..",
+                15: "..kkkkkkkkkkkk.."
+             ],
+             palette: ["P": Color(hex: 0x6B3FA0), "G": Color(hex: 0xF2C14E), "Y": Color(hex: 0xFFE38A), "O": Color(hex: 0x7FF0FF), "T": Color(hex: 0x8E6A44)]),
+
+        Skin(id: "galaxy", name: "Galaxy", rarity: .mythic, unlock: .focusMinutes(7500), aura: Color(hex: 0xB48CFF),
+             overlay: [
+                0: "....kkkkkkkk....",
+                1: "...kWWSWWWWSk...",
+                2: "..kWWWSWWWWSWk..",
+                3: ".kWSWWWWSWWWWWk.",
+                4: ".kWWWWWWWWWSWWk.",
+                5: ".kW..........Wk.",
+                6: ".kW..........Wk.",
+                7: ".kW..........Wk.",
+                8: ".kWW........WWk.",
+                9: "..kWW......WSk..",
+                10: "...kWWWWWWWWk...",
+                11: "....WWWWWWWW....",
+                12: "...WSWRRBBWWS...",
+                13: "...VWWSWWWSWV...",
+                14: "....WWW..WWW...."
+             ],
+             palette: ["W": Color(hex: 0x4A2F96), "G": Color(hex: 0xFFFFFF), "S": Color(hex: 0xFFF6C8), "R": Color(hex: 0xFF9AD5), "B": Color(hex: 0x8FD3FF), "V": Color(hex: 0x2A1D5E)]),
+
+        Skin(id: "angel", name: "Angel", rarity: .mythic, unlock: .focusMinutes(9000), aura: Color(hex: 0xFFF2B0),
+             overlay: [
+                0: "....YYYYYYYY....",
+                7: "E..............E",
+                8: "EE............EE",
+                9: "kEE..........EEk",
+                10: "kEEE........EEEk",
+                11: "kEEEkWWWWWWkEEEk",
+                12: "kEEWWWWYYWWWWEEk",
+                13: ".kEkWWWWWWWWkEk.",
+                14: "...kWWWWWWWWk...",
+                15: "...kkkkkkkkkk..."
              ],
              palette: ["Y": Color(hex: 0xFFE38A), "E": Color(hex: 0xFFFFFF), "W": Color(hex: 0xF4EBC8)]),
+
+        Skin(id: "demon", name: "Demon", rarity: .mythic, unlock: .focusMinutes(12000), aura: Color(hex: 0xFF5A6E),
+             overlay: [
+                0: "..kRk......kRk..",
+                1: "..kRkkkkkkkkRk..",
+                2: "...kAAAAAAAAk...",
+                3: "..kAAAAAAAAAAk..",
+                4: ".kAABBBBBBBBAAk.",
+                5: ".kA..........Ak.",
+                6: ".kA..........Ak.",
+                7: ".kA..........Ak.",
+                8: "DkAA........AAkD",
+                9: "DDkA........AkDD",
+                10: "DkD..........DkD",
+                11: "DDD.AAARRAAA.DDD",
+                12: ".DDAAAAAAAAAADD.",
+                13: "..D.AAAAAAAA.D..",
+                14: "..............kR"
+             ],
+             palette: ["A": Color(hex: 0x3A2440), "B": Color(hex: 0x5A3060), "R": Color(hex: 0xD9534F), "D": Color(hex: 0x8E2B3A)]),
+
+        Skin(id: "celestial", name: "Celestial", rarity: .mythic, unlock: .focusMinutes(15000), aura: Color(hex: 0x8FA8FF),
+             overlay: [
+                0: "......kMMk......",
+                1: "....kkkMkkkk....",
+                2: "...kAAAAAASAk...",
+                3: "..kAASAAAAAAAk..",
+                4: ".kAABBBBBBBBAAk.",
+                5: ".kA..........Ak.",
+                6: ".kA..........Ak.",
+                7: ".kA..........Ak.",
+                8: ".kAA........AAk.",
+                9: "..kA........Ak..",
+                11: "..kBAAAAAAAABk..",
+                12: ".kBAAAASSAAAABk.",
+                13: ".kBAAAAAAAAAABk.",
+                14: ".kB..........Bk.",
+                15: ".kkk........kkk."
+             ],
+             palette: ["A": Color(hex: 0x2E3A87), "B": Color(hex: 0xF2C14E), "M": Color(hex: 0xFFE38A), "S": Color(hex: 0xFFF6C8)]),
+
+        Skin(id: "dragon", name: "Dragon", rarity: .mythic, unlock: .focusMinutes(18000), aura: Color(hex: 0xFFA040),
+             overlay: [
+                0: "..kHk......kHk..",
+                1: "..kHkkkkkkkkHk..",
+                2: "...kAAAAAAAAk...",
+                3: "..kAAAAAAAAAAk..",
+                4: ".kAABBBBBBBBAAk.",
+                5: ".kA..........Ak.",
+                6: ".kA..........Ak.",
+                7: ".kA..........Ak.",
+                8: "WkAA........AAkW",
+                9: "WWkA........AkWW",
+                10: "WkW..........WkW",
+                11: "WWW.AAYYYYAA.WWW",
+                12: ".WWAAAYYYYAAAWW.",
+                13: "..W.AAYYYYAA.W..",
+                14: "..............kA"
+             ],
+             palette: ["A": Color(hex: 0xE8823A), "B": Color(hex: 0xC0602A), "Y": Color(hex: 0xFFD27A), "H": Color(hex: 0xFFF0C8), "W": Color(hex: 0xF2A03C)]),
 
         // Seasonal sets.
         Skin(id: "festival", name: "Festival", rarity: .rare, unlock: .season([3, 4], "spring (March or April)"), set: "Festival Set",

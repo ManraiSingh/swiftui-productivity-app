@@ -384,14 +384,28 @@ enum StrictRenderer {
         // You, facing out.
         let breathe = Int(t * 0.9) % 3 == 0 ? -1 : 0
         let x0 = 30, y0 = 12 + breathe
-        drawBig(p, frontYou, x: x0, y: y0, scale: 2)
-        if Int(t * 10) % 41 == 0 {
+        // In an outfit, you're drawn in it (a little bigger, so it lines up with the desk).
+        let outfit = PlayerLook.skin.id != "default"
+        if outfit {
+            let look = PlayerLook.sprite
+            if let aura = look.aura {
+                let pulse = 0.5 + 0.5 * sin(t * 2.6)
+                p.glow(Double(x0 + 24), Double(y0 + 18), radius: 34 + 4 * pulse, aura, 0.35 + 0.25 * pulse)
+                for (rx, ry) in SpriteImages.rim(look) {
+                    p.rect(x0 + rx * 3, y0 - 6 + ry * 3, 3, 3, aura.opacity(0.4 + 0.3 * pulse))
+                }
+            }
+            drawBig(p, look, x: x0, y: y0 - 6, scale: 3)
+        } else {
+            drawBig(p, frontYou, x: x0, y: y0, scale: 2)
+        }
+        if !outfit && Int(t * 10) % 41 == 0 {
             for ex in [14, 30] {
                 p.rect(x0 + ex, y0 + 16, 4, 4, Color(hex: 0xF6CFA8))
                 p.rect(x0 + ex, y0 + 18, 4, 1, ink)
             }
         }
-        if headphones {
+        if headphones && !outfit {
             p.rect(x0 + 6, y0 - 2, 36, 2, ink)
             p.rect(x0 + 4, y0, 2, 12, ink)
             p.rect(x0 + 42, y0, 2, 12, ink)

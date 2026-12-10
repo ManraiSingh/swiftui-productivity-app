@@ -17,6 +17,8 @@ struct Sprite {
     var palette: [Character: Color] { didSet { key = Self.makeKey(rows, palette) } }
     /// Identifies this drawing (shape and colours), so its picture can be made once and reused.
     private(set) var key: Int
+    /// A shiny (mythic) outfit: drawn with a glow in this colour and twinkling sparkles.
+    var aura: Color? = nil
 
     init(_ rows: [String], _ palette: [Character: Color]) {
         let r = rows.map { Array($0) }
@@ -48,6 +50,25 @@ struct Sprite {
 enum SpriteImages {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [Int: CGImage] = [:]
+    nonisolated(unsafe) private static var rims: [Int: [(Int, Int)]] = [:]
+
+    /// The empty pixels touching a sprite's outline, for a glowing rim.
+    static func rim(_ sprite: Sprite) -> [(Int, Int)] {
+        lock.lock(); defer { lock.unlock() }
+        if let hit = rims[sprite.key] { return hit }
+        let rows = sprite.rows
+        func solid(_ x: Int, _ y: Int) -> Bool {
+            y >= 0 && y < rows.count && x >= 0 && x < rows[y].count && rows[y][x] != "."
+        }
+        var out: [(Int, Int)] = []
+        for y in -1...rows.count {
+            for x in -1...sprite.width where !solid(x, y) {
+                if solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1) { out.append((x, y)) }
+            }
+        }
+        rims[sprite.key] = out
+        return out
+    }
 
     static func image(_ sprite: Sprite, flip: Bool, walkFrame: Int? = nil) -> CGImage? {
         var h = Hasher()
@@ -296,12 +317,45 @@ struct Painter {
 
     func sprite(_ sprite: Sprite, x: Int, y: Int, flip: Bool = false) {
         guard let img = SpriteImages.image(sprite, flip: flip) else { return }
+        if let aura = sprite.aura { shine(sprite, x: x, y: y, aura) }
         place(img, x: x, y: y)
+    }
+
+    /// The shine behind a mythic outfit: a soft pulsing glow, a bright rim round the body and
+    /// four-point sparkles that twinkle in and out around it.
+    func shine(_ sprite: Sprite, x: Int, y: Int, _ aura: Color) {
+        let t = Date.timeIntervalSinceReferenceDate
+        let w = sprite.width, h = sprite.height
+        let pulse = 0.5 + 0.5 * sin(t * 2.6)
+        glow(Double(x) + Double(w) / 2, Double(y) + Double(h) / 2, radius: Double(w) * (0.75 + 0.12 * pulse), aura, 0.35 + 0.25 * pulse)
+        rects(SpriteImages.rim(sprite).map { (x + $0.0, y + $0.1, 1, 1) }, aura.opacity(0.45 + 0.35 * pulse))
+        // Sparkles: each one lives for a moment at its own spot round the body, then moves on.
+        for i in 0..<3 {
+            let cycle = 1.6, phase = t / cycle + Double(i) / 3
+            let n = Int(phase.rounded(.down)), k = phase - Double(n)
+            var g = UInt64(truncatingIfNeeded: n &* 7919 &+ i &* 104_729 &+ (sprite.key & 0xFFFF))
+            func next() -> Int {
+                g = g &+ 0x9E37_79B9_7F4A_7C15
+                var z = g
+                z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+                z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+                return Int((z ^ (z >> 31)) >> 33)
+            }
+            let sx = x - 2 + next() % (w + 4), sy = y - 2 + next() % (h / 2 + 6)
+            let size = sin(k * .pi)
+            let bright = Color.white.opacity(0.95)
+            dot(sx, sy, bright)
+            if size > 0.35 {
+                dot(sx - 1, sy, aura); dot(sx + 1, sy, aura); dot(sx, sy - 1, aura); dot(sx, sy + 1, aura)
+            }
+            if size > 0.8 { dot(sx - 2, sy, aura.opacity(0.6)); dot(sx + 2, sy, aura.opacity(0.6)); dot(sx, sy - 2, aura.opacity(0.6)); dot(sx, sy + 2, aura.opacity(0.6)) }
+        }
     }
 
     /// Draws a sprite mid-step: same body, legs apart on odd frames.
     func walking(_ sprite: Sprite, x: Int, y: Int, flip: Bool, frame: Int) {
         guard let img = SpriteImages.image(sprite, flip: flip, walkFrame: frame % 2) else { return }
+        if let aura = sprite.aura { shine(sprite, x: x, y: y, aura) }
         place(img, x: x, y: y)
     }
 
@@ -500,11 +554,25 @@ struct SpriteView: View {
     var flip = false
 
     var body: some View {
-        Canvas { ctx, _ in
-            Painter(ctx: ctx, s: pixel).sprite(sprite, x: 0, y: 0, flip: flip)
+        if sprite.aura != nil {
+            // Shiny outfits twinkle, so they redraw over time, with room round the edge for the glow.
+            let pad = 3
+            TimelineView(.animation(minimumInterval: 1.0 / 12)) { tl in
+                Canvas { ctx, _ in
+                    Painter(ctx: ctx, s: pixel).shifted(dx: pad, dy: pad).sprite(sprite, x: 0, y: 0, flip: flip)
+                }
+                .id(tl.date)
+            }
+            .frame(width: CGFloat(sprite.width + pad * 2) * pixel, height: CGFloat(sprite.height + pad * 2) * pixel)
+            .padding(-CGFloat(pad) * pixel)
+            .accessibilityHidden(true)
+        } else {
+            Canvas { ctx, _ in
+                Painter(ctx: ctx, s: pixel).sprite(sprite, x: 0, y: 0, flip: flip)
+            }
+            .frame(width: CGFloat(sprite.width) * pixel, height: CGFloat(sprite.height) * pixel)
+            .accessibilityHidden(true)
         }
-        .frame(width: CGFloat(sprite.width) * pixel, height: CGFloat(sprite.height) * pixel)
-        .accessibilityHidden(true)
     }
 }
 

@@ -79,7 +79,8 @@ final class TogetherBoard {
     private var myID: String { HallService.shared.myID }
     private var recordID: CKRecord.ID { CKRecord.ID(recordName: "score-" + myID) }
     private var myName: String { NameRules.clean(UserDefaults.standard.string(forKey: "hallName") ?? "") }
-    private var myLook: Int { UserDefaults.standard.integer(forKey: "hallLook") }
+    /// Your look plus the outfit you're wearing, so the wall shows you in it.
+    private var myLook: Int { PlayerLook.encode(look: UserDefaults.standard.integer(forKey: "hallLook"), skin: PlayerLook.skin) }
 
     /// Puts your latest minutes on the wall. Called after every Together session and when the wall opens.
     func submit(_ score: Score) {
@@ -162,7 +163,7 @@ final class TogetherBoard {
 
     #if DEBUG
     private static let sampleWeek: [Entry] = [
-        ("Sleepy Otter", 2, 615), ("Mellow Fox", 5, 540), ("Starry Owl", 8, 425), ("Honey Panda", 11, 350),
+        ("Sleepy Otter", 2 + 43_000, 615), ("Mellow Fox", 5 + 41_000, 540), ("Starry Owl", 8 + 27_000, 425), ("Honey Panda", 11, 350),
         ("Cozy Hedgehog", 3, 300), ("Minty Seal", 14, 250), ("Velvet Wren", 7, 200), ("Peachy Lamb", 10, 150),
         ("Breezy Mole", 4, 100), ("Lucky Frog", 13, 75), ("Misty Puffin", 6, 50)
     ].enumerated().map { i, e in Entry(id: "demo\(i)", name: e.0, look: e.1, minutes: e.2, sessions: e.2 / 25) }
@@ -415,7 +416,7 @@ struct TogetherBoardView: View {
     private var youCard: some View {
         let mine = scope == .week ? store.togetherWeekMinutes : store.togetherMinutes
         return HStack(spacing: 12) {
-            BobbingSprite(sprite: HallLooks.sprite(UserDefaults.standard.integer(forKey: "hallLook")), pixel: 2.5)
+            BobbingSprite(sprite: HallLooks.sprite(PlayerLook.encode(look: UserDefaults.standard.integer(forKey: "hallLook"), skin: PlayerLook.skin)), pixel: 2.5)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(myRank.map { "#\($0)" } ?? "Not on the wall yet")

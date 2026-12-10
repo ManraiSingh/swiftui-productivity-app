@@ -188,7 +188,7 @@ struct StrictIntro: View {
             HStack(alignment: .top, spacing: 22) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
-                        SpriteView(sprite: Sprites.deskYou, pixel: 2.5)
+                        SpriteView(sprite: PlayerLook.skin.id == "default" ? Sprites.deskYou : PlayerLook.sprite, pixel: PlayerLook.skin.id == "default" ? 2.5 : 3.5)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("STRICT MODE")
                                 .font(.pixel(10, .heavy))

@@ -12,10 +12,10 @@ enum HallLooks {
     static func sprite(_ look: Int) -> Sprite {
         let base = all[(((look % 1000) % all.count) + all.count) % all.count]
         let i = look / 1000
-        guard i > 0, Skin.all.indices.contains(i) else { return base }
+        guard i > 0, let skin = Skin.with(code: i) else { return base }
         lock.lock(); defer { lock.unlock() }
         if let hit = dressed[look] { return hit }
-        let made = Skin.all[i].dress(base)
+        let made = skin.dress(base)
         dressed[look] = made
         return made
     }

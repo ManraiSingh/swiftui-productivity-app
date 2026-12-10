@@ -13,35 +13,58 @@ struct ClosetView: View {
         let stats = store.skinStats
         let shown = closet.skin(picked ?? closet.wearing)
         let owned = Skin.all.filter(closet.isOwned).count
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                preview(shown, stats: stats)
+        VStack(spacing: 0) {
+            // The mirror stays put, so tapping an outfit far down the list
+            // shows it right away without scrolling back up.
+            preview(shown, stats: stats)
+                .padding(.horizontal, 20)
+                .padding(.top, 28)
+                .padding(.bottom, 12)
+                .background(Theme.paper)
+                .zIndex(1)
 
-                HStack {
-                    Text("YOUR OUTFITS")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack {
+                        Text("YOUR OUTFITS")
+                            .font(.pixel(12))
+                            .foregroundStyle(Theme.muted)
+                        Spacer()
+                        Text("\(owned) of \(Skin.all.count) owned")
+                            .font(.pixel(12, .heavy))
+                            .foregroundStyle(Theme.ink)
+                    }
+                    rarityKey
+                    grid(Skin.all.filter { $0.set == nil && $0.rarity != .mythic }, stats: stats)
+
+                    Text("SHINY MYTHICS")
+                        .font(.pixel(12))
+                        .foregroundStyle(SkinRarity.mythic.color)
+                        .padding(.top, 4)
+                    grid(Skin.all.filter { $0.rarity == .mythic }, stats: stats)
+
+                    Text("SEASONAL SETS")
                         .font(.pixel(12))
                         .foregroundStyle(Theme.muted)
-                    Spacer()
-                    Text("\(owned) of \(Skin.all.count) owned")
-                        .font(.pixel(12, .heavy))
-                        .foregroundStyle(Theme.ink)
+                        .padding(.top, 4)
+                    grid(Skin.all.filter { $0.set != nil }, stats: stats)
                 }
-                rarityKey
-                grid(Skin.all.filter { $0.set == nil }, stats: stats)
-
-                Text("SEASONAL SETS")
-                    .font(.pixel(12))
-                    .foregroundStyle(Theme.muted)
-                    .padding(.top, 4)
-                grid(Skin.all.filter { $0.set != nil }, stats: stats)
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+                .padding(.bottom, 20)
             }
-            .padding(20)
-            .padding(.top, 8)
         }
         .background(Theme.paper)
         .presentationDragIndicator(.visible)
         .onAppear { closet.refresh(stats) }
         .onDisappear { closet.seen() }
+    }
+
+    /// You in a skin. Locked shiny ones don't shine yet.
+    private func look(_ skin: Skin, _ has: Bool) -> Sprite {
+        var s = skin.dress(Sprites.you)
+        if !has { s.aura = nil }
+        return s
     }
 
     // MARK: The mirror
@@ -50,11 +73,12 @@ struct ClosetView: View {
         let has = closet.isOwned(skin)
         let wearing = closet.wearing == skin.id
         return HStack(alignment: .center, spacing: 16) {
-            SpriteView(sprite: skin.dress(Sprites.you), pixel: 7)
+            SpriteView(sprite: look(skin, has), pixel: 7)
                 .grayscale(has ? 0 : 1)
                 .opacity(has ? 1 : 0.55)
                 .frame(width: 120, height: 120)
                 .background(skin.rarity.tint)
+                .clipped()
                 .pixelBox(skin.rarity.tint, shadow: 2)
             VStack(alignment: .leading, spacing: 6) {
                 Text("CLOSET")
@@ -146,7 +170,7 @@ struct ClosetView: View {
                 } label: {
                     VStack(spacing: 5) {
                         ZStack(alignment: .topTrailing) {
-                            SpriteView(sprite: skin.dress(Sprites.you), pixel: 3)
+                            SpriteView(sprite: look(skin, has), pixel: 3)
                                 .grayscale(has ? 0 : 1)
                                 .opacity(has ? 1 : 0.4)
                                 .frame(maxWidth: .infinity)
@@ -168,7 +192,7 @@ struct ClosetView: View {
                         }
                         Text(skin.name)
                             .font(.pixel(10, .heavy))
-                            .foregroundStyle(has ? Theme.ink : Theme.muted)
+                            .foregroundStyle(skin.rarity == .mythic ? Theme.cream.opacity(has ? 1 : 0.6) : (has ? Theme.ink : Theme.muted))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                         Rectangle().fill(skin.rarity.color).frame(height: 3)
@@ -176,7 +200,7 @@ struct ClosetView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .pixelBox(has ? skin.rarity.tint : Theme.card, shadow: selected ? 3 : 1)
+                    .pixelBox(has || skin.rarity == .mythic ? skin.rarity.tint : Theme.card, shadow: selected ? 3 : 1)
                     .overlay(Rectangle().strokeBorder(selected ? skin.rarity.color : .clear, lineWidth: 2.5))
                 }
                 .buttonStyle(.plain)

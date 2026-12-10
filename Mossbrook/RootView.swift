@@ -173,6 +173,7 @@ struct RootView: View {
             if args.contains("-openMeeting") { showTownHall = true }
             if args.contains("-openCafe") { showCafe = true }
             if args.contains("-openCloset") { showCloset = true }
+            if args.contains("-replayTour") { store.replayTour() }
             if let i = args.firstIndex(of: "-openVillager"), i + 1 < args.count, let v = VillagerID(rawValue: args[i + 1]) { openVillager = v }
             if args.contains("-cafeSeated") {
                 store.cancelFocusQuietly()

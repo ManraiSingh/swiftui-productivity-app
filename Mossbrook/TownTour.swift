@@ -1,32 +1,55 @@
 import SwiftUI
 
-/// One stop on the guided walk: a villager (standing still at their place) introduces themself.
+/// One stop on the guided walk: a villager (standing still at their place) or a place in town
+/// introduces itself.
 struct TourStop {
-    let villager: VillagerID?
+    let name: String
+    let color: Color
     let place: String
     let text: String
-
-    /// Spotlight around the villager: origin is the centre, in town art pixels. Nil for the closing card.
-    var rect: CGRect? {
-        guard let v = villager, !isClosing else { return nil }
-        let s = VillageLayout.tourSpot(v)
-        return CGRect(x: s.x, y: s.y - 8, width: 28, height: 28)
-    }
+    /// Centre of the spotlight, in town art pixels, and its size. Nil for the closing card.
+    var spot: (x: Double, y: Double)? = nil
+    var size: Double = 28
     var isClosing = false
 
+    init(_ v: VillagerID, place: String, text: String, isClosing: Bool = false) {
+        let s = VillageLayout.tourSpot(v)
+        self.init(name: v.name, color: v.color, place: place, text: text, spot: (s.x, s.y - 8), isClosing: isClosing)
+    }
+
+    init(name: String, color: Color, place: String, text: String, spot: (x: Double, y: Double)?, size: Double = 28, isClosing: Bool = false) {
+        self.name = name; self.color = color; self.place = place; self.text = text
+        self.spot = spot; self.size = size; self.isClosing = isClosing
+    }
+
+    /// Spotlight rect: origin is the centre, in town art pixels.
+    var rect: CGRect? {
+        guard let s = spot, !isClosing else { return nil }
+        return CGRect(x: s.x, y: s.y, width: size, height: size)
+    }
+
     static let all: [TourStop] = [
-        TourStop(villager: .pip, place: "Postman · Tasks",
-                 text: "Hi! Give me your to-dos and I'll carry them as letters. Finish one and I find a piece of my bike!"),
-        TourStop(villager: .mo, place: "Librarian · Notes",
+        TourStop(.pip, place: "Postman · Tasks",
+                 text: "Hi! Give me your tasks and I'll carry them as letters. Finish one and I find a piece of my bike!"),
+        TourStop(.mo, place: "Librarian · Notes",
                  text: "I keep your notes. Write, draw, add stickies and shapes. Every page fills my book."),
-        TourStop(villager: .bea, place: "Café owner · Focus",
+        TourStop(.bea, place: "Café owner · Focus",
                  text: "Grab a drink and focus with me. On breaks you can wander around and chat!"),
-        TourStop(villager: .juniper, place: "Gardener · Habits",
+        TourStop(.juniper, place: "Gardener · Habits",
                  text: "Your habits grow into real plants. Water them daily to keep the streak alive."),
-        TourStop(villager: .rosie, place: "Baker · Treats",
+        TourStop(.rosie, place: "Baker · Treats",
                  text: "Focus sessions earn you treats. Eat one on a break, or save three to rescue a streak."),
-        TourStop(villager: .pip, place: "Welcome home",
-                 text: "Tap + any time to add a letter or a note. Pop by the Old Oak for a town meeting with the mayor. Have fun!",
+        TourStop(name: "You!", color: Color(hex: 0x8E6BB8), place: "The Closet · Outfits",
+                 text: "This lilac house is your closet! Focus, finish tasks and keep habits to unlock new outfits.",
+                 spot: (180, 134), size: 46),
+        TourStop(name: "Lumi", color: Color(hex: 0x7A4E8C), place: "Together House",
+                 text: "Focus with people from all over the world! A new session starts every :00 and :30.",
+                 spot: (214, 228)),
+        TourStop(name: "Mayor Barnaby", color: Color(hex: 0x3E6B48), place: "The Old Oak · Town meeting",
+                 text: "Tap the Old Oak and I'll call a town meeting. We'll tell you how your week went!",
+                 spot: (109, 132)),
+        TourStop(.pip, place: "Welcome home",
+                 text: "Tap + any time to add a letter or a note. Have fun!",
                  isClosing: true)
     ]
 }
@@ -121,11 +144,9 @@ struct TownTourOverlay: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if let v = stop.villager {
-                    Text(stop.isClosing ? "That's Workdoro!" : v.name)
-                        .font(.pixel(18, .heavy))
-                        .foregroundStyle(stop.isClosing ? Theme.ink : v.color)
-                }
+                Text(stop.isClosing ? "That's Workdoro!" : stop.name)
+                    .font(.pixel(18, .heavy))
+                    .foregroundStyle(stop.isClosing ? Theme.ink : stop.color)
                 Text(stop.place.uppercased())
                     .font(.pixel(10, .heavy))
                     .foregroundStyle(Theme.muted)
